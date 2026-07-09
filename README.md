@@ -226,7 +226,7 @@ pixelizer.useAI('cloud-ai');
 
 ## 许可
 
-MIT License
+Apache 2.0
 
 ---
 
