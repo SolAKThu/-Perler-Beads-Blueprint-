@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>拼豆图纸工具 - Perler Beads Blueprint</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+<body>
+<div id="app">
+  <header id="toolbar">
+    <h1>拼豆图纸工具</h1>
+    <div class="toolbar-actions">
+      <button id="btn-upload" class="btn-primary">上传图片</button>
+      <button id="btn-show-material" class="btn-accent" disabled>查看材料清单</button>
+      <button id="btn-reset" class="btn-secondary">重置</button>
+      <button id="btn-undo" class="btn-icon" title="撤销 (Ctrl+Z)">↩</button>
+      <button id="btn-redo" class="btn-icon" title="重做 (Ctrl+Y)">↪</button>
+    </div>
+  </header>
+
+  <main id="workspace">
+    <aside id="sidebar">
+      <section class="panel">
+        <h3>色盘设置</h3>
+        <div class="form-group">
+          <label>品牌</label>
+          <select id="select-brand">
+            <option value="perler">Perler (60色)</option>
+            <option value="artkal">Artkal (55色)</option>
+            <option value="hama">Hama (35色)</option>
+            <option value="all">全部品牌混合</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>相似颜色合并阈值 <span id="sim-label">25</span></label>
+          <input type="range" id="similarity-threshold" min="0" max="80" value="25" step="1">
+          <small>数值越大，越积极合并相邻相似色块</small>
+        </div>
+        <div class="form-group">
+          <label>当前使用颜色 <span id="merge-count-label">(使用 0 色)</span></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>AI 像素化</h3>
+        <div class="form-group">
+          <label>质量模式</label>
+          <select id="select-quality">
+            <option value="high">高粒度（精细）</option>
+            <option value="low">低粒度（快速）</option>
+          </select>
+          <small>高粒度: 主导色提取 | 低粒度: 平均色</small>
+        </div>
+        <div class="form-group">
+          <label>粒度 <span id="size-label">(32)</span></label>
+          <input type="range" id="target-size" min="8" max="128" value="32" step="1">
+          <small>横向网格数，纵向自动按比例计算</small>
+        </div>
+        <button id="btn-pixelize" class="btn-accent" disabled>执行像素化转换</button>
+        <div class="form-group" style="margin-top:8px;">
+          <label>压缩粒度 <span id="downscale-info"></span></label>
+          <div style="display:flex;gap:4px;">
+            <input type="number" id="downscale-target" value="16" min="4" max="128" step="1" style="flex:1;">
+            <button id="btn-downscale" class="btn-secondary" disabled style="white-space:nowrap;">执行压缩</button>
+          </div>
+          <small>输入目标宽度，纵向自动按比例计算（必须小于当前）</small>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>背景处理</h3>
+        <div class="form-group">
+          <label>容差</label>
+          <input type="range" id="bg-tolerance" min="2" max="60" value="20" step="0.5">
+          <small>背景色匹配宽容度</small>
+        </div>
+        <div class="export-buttons">
+          <button id="btn-bg-auto" class="btn-secondary" disabled>自动移除背景</button>
+          <button id="btn-bg-manual" class="btn-secondary" disabled>手动选取背景色</button>
+          <button id="btn-bg-restore" class="btn-secondary" disabled>恢复背景</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>手动编辑</h3>
+        <p id="edit-mode-label" style="font-size:11px;color:#78909C;margin-bottom:6px;">未激活</p>
+        <div class="export-buttons">
+          <button id="btn-edit-pick" class="btn-secondary">拾色替换</button>
+          <button id="btn-edit-batch" class="btn-secondary">批量替换</button>
+          <button id="btn-edit-erase" class="btn-secondary">橡皮擦</button>
+          <button id="btn-edit-cancel" class="btn-secondary" style="display:none;color:#E53935;">取消编辑</button>
+        </div>
+      </section>
+
+      <section class="panel" id="batch-preview-panel" style="display:none;">
+        <h3>批量替换预览</h3>
+        <p id="batch-info" style="font-size:11px;margin-bottom:8px;"></p>
+        <div style="display:flex;gap:6px;">
+          <button id="btn-batch-confirm" class="btn-accent">确认替换</button>
+          <button id="btn-batch-cancel" class="btn-secondary">取消</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>图纸设置</h3>
+        <div class="form-group">
+          <label>像素块大小</label>
+          <input type="range" id="pixel-size" min="8" max="40" value="20" step="1">
+        </div>
+        <div class="form-group checkbox-group">
+          <input type="checkbox" id="show-grid" checked>
+          <label for="show-grid">显示网格线</label>
+        </div>
+        <div class="form-group checkbox-group">
+          <input type="checkbox" id="show-labels" checked>
+          <label for="show-labels">显示色号</label>
+        </div>
+        <div class="form-group checkbox-group">
+          <input type="checkbox" id="show-pegboard">
+          <label for="show-pegboard">显示拼豆板分界线</label>
+        </div>
+        <div class="form-group">
+          <label>拼豆板尺寸</label>
+          <select id="select-pegboard">
+            <option value="29">29×29 (大方形板)</option>
+            <option value="58">58×58 (超大方形板)</option>
+            <option value="26">26×26 (圆形板)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>旋转</label>
+          <select id="select-rotate">
+            <option value="0">不旋转</option>
+            <option value="90">顺时针 90°</option>
+            <option value="180">180°</option>
+            <option value="270">逆时针 90°</option>
+          </select>
+        </div>
+        <div class="form-group checkbox-group">
+          <input type="checkbox" id="show-mirror">
+          <label for="show-mirror">水平翻转</label>
+        </div>
+        <div class="form-group checkbox-group">
+          <input type="checkbox" id="show-iron-ref">
+          <label for="show-iron-ref">铁烫参考（镜像）</label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>导出</h3>
+        <div class="export-buttons">
+          <button id="btn-export-png" class="btn-primary" disabled>导出 PNG 图纸</button>
+          <button id="btn-export-pdf" class="btn-primary" disabled>导出 PDF 图纸</button>
+          <button id="btn-export-list" class="btn-secondary" disabled>复制材料清单</button>
+        </div>
+      </section>
+    </aside>
+
+    <section id="canvas-area">
+      <div id="canvas-container">
+        <canvas id="main-canvas"></canvas>
+        <div id="drop-zone" class="drop-zone">
+          <div class="drop-hint">
+            <span class="drop-icon">📁</span>
+            <p>拖拽图片到此处<br>或点击上方"上传图片"按钮</p>
+            <small>支持 PNG / JPG / BMP</small>
+          </div>
+        </div>
+        <div id="color-popup" class="color-popup">
+          <div class="popup-header">
+            <span id="popup-header-label">选择颜色</span>
+            <button id="btn-eyedropper" class="popup-eyedropper" title="取色：点击预览图上的像素">∎</button>
+            <button id="close-popup" class="popup-close">✕</button>
+          </div>
+          <div id="popup-colors" class="popup-colors"></div>
+          <div class="popup-active-color" id="popup-active-color" style="display:none;">
+            <span class="active-swatch" id="active-swatch"></span>
+            <span id="active-color-label"></span>
+          </div>
+        </div>
+      </div>
+      <div id="zoom-controls">
+        <button id="btn-zoom-in" title="放大">+</button>
+        <span id="zoom-level">20px</span>
+        <button id="btn-zoom-out" title="缩小">−</button>
+        <button id="btn-zoom-fit" title="适应窗口">⊡</button>
+      </div>
+    </section>
+  </main>
+
+  <input type="file" id="file-input" accept="image/png,image/jpeg,image/bmp,image/webp" style="display:none;">
+</div>
+
+<div id="material-modal" class="modal-overlay" style="display:none;">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2>材料清单</h2>
+      <button id="btn-modal-close" class="popup-close">✕</button>
+    </div>
+    <div id="modal-material-list" class="modal-body"></div>
+    <div class="modal-footer">
+      <div class="form-group" style="flex:1;margin:0;">
+        <label>单价 (元/颗)</label>
+        <input type="number" id="modal-bead-price" value="0.1" step="0.01" min="0" style="width:80px;">
+      </div>
+      <span id="modal-summary" style="font-size:12px;color:#78909C;flex:1;"></span>
+    </div>
+    <div class="modal-actions">
+      <button id="btn-modal-copy" class="btn-primary">复制材料清单</button>
+      <button id="btn-modal-close-btn" class="btn-secondary">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/palettes.js"></script>
+<script src="js/color-matcher.js"></script>
+<script src="js/pixelizer.js"></script>
+<script src="js/history.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/export.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
